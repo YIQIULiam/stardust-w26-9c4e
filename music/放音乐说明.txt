@@ -1,1 +1,6 @@
-﻿把一首 mp3 改名为 bgm.mp3 放在这个文件夹里，打开礼物时会自动播放（右上角可暂停）。
+﻿Merry Christmas © 2016 Shane Ivers
+https://www.silvermansound.com/free-music/merry-christmas
+CC BY 4.0  https://creativecommons.org/licenses/by/4.0/
+
+网页使用完整歌曲，转为 128 kbps MP3，降低 6 dB，开头淡入 1.2 秒。
+轻触开启时播放，右上角可暂停或继续。换歌时请同时更新首页的音乐署名。

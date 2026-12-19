@@ -24,7 +24,7 @@ const CONFIG = {
   photoCount: 70,
   // 优先展示在树身黄金位置的精选编号（其余照片自动铺满整棵树）
   featured: [70, 38, 66, 44, 37, 40, 61, 63],
-  // 如需自定义背景音乐，将 mp3 重命名为 bgm.mp3 放到 music/ 目录；没有则自动演奏内置圣诞八音盒旋律
+  // Merry Christmas · Shane Ivers，署名和授权见开场页与 music/放音乐说明.txt
   music: 'music/bgm.mp3',
   autoRotateSpeed: 0.14,
   captions: {
@@ -105,7 +105,7 @@ try {
   throw new Error('WebGL unavailable');
 }
 
-const maxDpr = isMobile ? 2 : Math.min(devicePixelRatio || 1, 2);
+const maxDpr = 2;
 renderer.setPixelRatio(Math.min(devicePixelRatio || 1, maxDpr));
 renderer.setSize(innerWidth, innerHeight);
 renderer.setClearColor(0x020204, 1);
@@ -619,7 +619,6 @@ treeGroup.add(starTopper.group);
  * ========================================================= */
 const textureLoader = new THREE.TextureLoader();
 const maxAniso = Math.min(4, renderer.capabilities.getMaxAnisotropy());
-const fullTexCache = new Map();
 
 // 卡片共享圆角与细金边框着色器：仅极细金属金边触发辉光，照片画面保持真彩不泛白
 const cardVertexShader = /* glsl */ `
@@ -632,9 +631,7 @@ const cardVertexShader = /* glsl */ `
 
 const cardFrontFragmentShader = /* glsl */ `
   uniform sampler2D uMap;
-  uniform float uHasMap;
   uniform vec2 uUvScale;
-  uniform vec2 uUvOffset;
   uniform float uAspect;
   uniform float uOpacity;
   uniform float uBright;
@@ -662,11 +659,8 @@ const cardFrontFragmentShader = /* glsl */ `
     float innerMask = 1.0 - smoothstep(-borderW - aa, -borderW, d);
 
     // 照片采样（自动居中 cover 裁切，不变形）
-    vec2 photoUv = vUv * uUvScale + uUvOffset;
-    vec3 photoCol = vec3(0.06, 0.05, 0.04);
-    if (uHasMap > 0.5) {
-      photoCol = texture2D(uMap, photoUv).rgb * uBright;
-    }
+    vec2 photoUv = (vUv - 0.5) * uUvScale + 0.5;
+    vec3 photoCol = texture2D(uMap, photoUv).rgb * uBright;
 
     // 纤细香槟金边框 + 流光掠影（聚焦时收细为极精致金属细边，克制不抢镜）
     float sheen = 0.5 + 0.5 * sin((vUv.x + vUv.y) * 5.0 - uTime * 1.8 + uSeed);
@@ -677,10 +671,8 @@ const cardFrontFragmentShader = /* glsl */ `
     float rimShadow = smoothstep(-borderW - 0.025, -borderW, d);
     photoCol *= mix(1.0, 0.86, rimShadow * 0.5);
 
-    // 照片未加载完成前不显示空灰框，加载后自然浮现
     vec3 finalCol = mix(goldEdge, photoCol, innerMask);
-    float loadedMask = mix(0.0, 1.0, uHasMap);
-    gl_FragColor = vec4(finalCol, outerMask * uOpacity * loadedMask);
+    gl_FragColor = vec4(finalCol, outerMask * uOpacity);
   }
 `;
 
@@ -704,7 +696,7 @@ const cardBackFragmentShader = /* glsl */ `
     float border = smoothstep(-0.032, -0.024, d);
     // 卡片背面：黑金丝绒底 + 细金菱形暗纹
     float diamond = abs(p.x) + abs(p.y);
-    float motif = smoothstep(0.012, 0.0, abs(diamond - 0.16));
+    float motif = 1.0 - smoothstep(0.0, 0.012, abs(diamond - 0.16));
 
     vec3 velvet = vec3(0.028, 0.022, 0.016);
     vec3 gold = vec3(0.72, 0.54, 0.25);
@@ -713,13 +705,11 @@ const cardBackFragmentShader = /* glsl */ `
   }
 `;
 
-function computeCoverUv(imgAspect, cardAspect) {
-  if (imgAspect > cardAspect) {
-    const scaleX = cardAspect / imgAspect;
-    return { scale: [scaleX, 1], offset: [(1 - scaleX) * 0.5, 0] };
-  }
-  const scaleY = imgAspect / cardAspect;
-  return { scale: [1, scaleY], offset: [0, (1 - scaleY) * 0.5] };
+function setCardAspect(card, aspect) {
+  const ratio = aspect / card.imageAspect;
+  card.frontMat.uniforms.uUvScale.value.set(Math.min(1, ratio), Math.min(1, 1 / ratio));
+  card.frontMat.uniforms.uAspect.value = aspect;
+  card.backMat.uniforms.uAspect.value = aspect;
 }
 
 const photoCards = [];
@@ -763,7 +753,6 @@ photoOrder.forEach((photoNum, i) => {
   const cardH = sizeScale * (cardAspect > 1 ? 0.88 : 1.08);
   const cardW = cardH * cardAspect;
 
-  const uvFit = computeCoverUv(rawAspect, cardAspect);
   const seed = Math.random() * 6.28;
 
   const geo = new THREE.PlaneGeometry(cardW, cardH);
@@ -772,9 +761,7 @@ photoOrder.forEach((photoNum, i) => {
     side: THREE.FrontSide,
     uniforms: {
       uMap: { value: null },
-      uHasMap: { value: 0 },
-      uUvScale: { value: new THREE.Vector2(...uvFit.scale) },
-      uUvOffset: { value: new THREE.Vector2(...uvFit.offset) },
+      uUvScale: { value: new THREE.Vector2(1, 1) },
       uAspect: { value: cardAspect },
       uOpacity: { value: 0 },
       uBright: { value: 0.76 },
@@ -804,6 +791,7 @@ photoOrder.forEach((photoNum, i) => {
 
   const group = new THREE.Group();
   group.add(frontMesh, backMesh);
+  group.visible = false;
   group.position.copy(galaxyPos);
   group.quaternion.copy(galaxyQuat);
   cardGroup.add(group);
@@ -819,6 +807,7 @@ photoOrder.forEach((photoNum, i) => {
     w: cardW,
     h: cardH,
     cardAspect,
+    imageAspect: rawAspect,
     treePos,
     treeQuat,
     galaxyPos,
@@ -826,7 +815,11 @@ photoOrder.forEach((photoNum, i) => {
     floatPhase: rand(0, Math.PI * 2),
     appearDelay: 0.15 + (1.0 - h) * 0.55 + Math.random() * 0.2,
     focusAmount: 0,
-    isFullLoaded: false,
+    thumb: null,
+    full: null,
+    thumbFailed: false,
+    fullFailed: false,
+    fullPending: false,
   };
 
   frontMesh.userData.cardIndex = i;
@@ -835,69 +828,111 @@ photoOrder.forEach((photoNum, i) => {
   photoCards.push(cardData);
 });
 
-// 并发队列加载 70 张缩略图（适配 HTTP/2 多路复用，手机网络也能快速铺满整棵树）
+// 树上常驻缩略图，原图只留当前及相邻两张。
+let fullWindow = [];
+let fullLoads = 0;
+
+async function loadTexture(url) {
+  const tex = await textureLoader.loadAsync(url);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = maxAniso;
+  return tex;
+}
+
+// 缩略图缺失时从原图生成一份小图，避免把原图一直留在显存里。
+function makeThumbnail(image) {
+  const canvas = document.createElement('canvas');
+  canvas.width = Math.min(360, image.width);
+  canvas.height = Math.max(1, Math.round(canvas.width * image.height / image.width));
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return null;
+  ctx.drawImage(image, 0, 0, canvas.width, canvas.height);
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = maxAniso;
+  return tex;
+}
+
+function updatePhotoCaption(card) {
+  if (card.idx !== focusedIndex) return;
+  if (card.full || card.thumb) photoCaptionEl.textContent = captionOf(card.photoNum);
+  else if (card.thumbFailed && card.fullFailed) photoCaptionEl.textContent = '照片暂时没加载出来';
+  else photoCaptionEl.textContent = '照片加载中…';
+}
+
+function syncCardTexture(card) {
+  if (card.full && card.thumbFailed && !card.thumb) {
+    card.thumb = makeThumbnail(card.full.image);
+    if (!card.thumb) card.fullFailed = true;
+  }
+  // 快速翻页或退出后才到达的原图也要释放。
+  if (card.full && !fullWindow.includes(card)) {
+    card.full.dispose();
+    card.full = null;
+  }
+  const tex = card.full || card.thumb;
+  card.frontMat.uniforms.uMap.value = tex;
+  if (tex) {
+    card.imageAspect = tex.image.width / tex.image.height;
+    setCardAspect(card, card.frontMat.uniforms.uAspect.value);
+  } else {
+    card.group.visible = false;
+  }
+  updatePhotoCaption(card);
+}
+
+function loadNextFullPhotos() {
+  const needsFull = c => !c.full && !c.fullPending && !c.fullFailed;
+  while (fullLoads < 3) {
+    // 每次从最新的浏览位置选图，优先于缺失缩略图的补载。
+    const card = fullWindow.find(needsFull)
+      || photoCards.find(c => c.thumbFailed && !c.thumb && needsFull(c));
+    if (!card) return;
+    card.fullPending = true;
+    fullLoads++;
+    loadTexture(fullUrl(card.photoNum)).then(
+      tex => { card.full = tex; },
+      () => { card.fullFailed = true; }
+    ).finally(() => {
+      card.fullPending = false;
+      fullLoads--;
+      syncCardTexture(card);
+      loadNextFullPhotos();
+    });
+  }
+}
+
+function updateFullWindow() {
+  const previous = fullWindow;
+  fullWindow = focusedIndex === -1 ? [] : [0, 1, -1].map(offset =>
+    photoCards[(focusedIndex + offset + photoCards.length) % photoCards.length]
+  );
+  for (const card of previous) {
+    if (!fullWindow.includes(card)) syncCardTexture(card);
+  }
+  // 网络恢复后，重试重新进入预加载范围或被用户点开的照片。
+  for (const card of fullWindow) {
+    if (card.idx === focusedIndex || !previous.includes(card)) card.fullFailed = false;
+  }
+  if (fullWindow.length) updatePhotoCaption(fullWindow[0]);
+  loadNextFullPhotos();
+}
+
 function loadThumbnailsProgressively() {
   let cursor = 0;
-  const concurrency = 18;
-  function worker() {
-    if (cursor >= photoCards.length) return;
-    const card = photoCards[cursor++];
-    textureLoader.load(
-      thumbUrl(card.photoNum),
-      (tex) => {
-        tex.colorSpace = THREE.SRGBColorSpace;
-        tex.anisotropy = maxAniso;
-        const img = tex.image;
-        if (img && img.width && img.height) {
-          const fit = computeCoverUv(img.width / img.height, card.cardAspect);
-          card.frontMat.uniforms.uUvScale.value.set(...fit.scale);
-          card.frontMat.uniforms.uUvOffset.value.set(...fit.offset);
-        }
-        if (!card.isFullLoaded) {
-          card.frontMat.uniforms.uMap.value = tex;
-          card.frontMat.uniforms.uHasMap.value = 1;
-        }
-        worker();
-      },
-      undefined,
-      () => {
-        textureLoader.load(fullUrl(card.photoNum), (tex) => {
-          tex.colorSpace = THREE.SRGBColorSpace;
-          tex.anisotropy = maxAniso;
-          card.frontMat.uniforms.uMap.value = tex;
-          card.frontMat.uniforms.uHasMap.value = 1;
-        });
-        worker();
+  async function worker() {
+    while (cursor < photoCards.length) {
+      const card = photoCards[cursor++];
+      try {
+        card.thumb = await loadTexture(thumbUrl(card.photoNum));
+      } catch {
+        card.thumbFailed = true;
+        loadNextFullPhotos();
       }
-    );
-  }
-  for (let w = 0; w < concurrency; w++) worker();
-}
-loadThumbnailsProgressively();
-
-function ensureFullPhoto(card) {
-  if (card.isFullLoaded) return;
-  const cached = fullTexCache.get(card.photoNum);
-  if (cached) {
-    card.frontMat.uniforms.uMap.value = cached;
-    card.frontMat.uniforms.uHasMap.value = 1;
-    card.isFullLoaded = true;
-    return;
-  }
-  textureLoader.load(fullUrl(card.photoNum), (tex) => {
-    tex.colorSpace = THREE.SRGBColorSpace;
-    tex.anisotropy = maxAniso;
-    fullTexCache.set(card.photoNum, tex);
-    card.frontMat.uniforms.uMap.value = tex;
-    card.frontMat.uniforms.uHasMap.value = 1;
-    card.isFullLoaded = true;
-    const img = tex.image;
-    if (img && img.width && img.height) {
-      const fit = computeCoverUv(img.width / img.height, card.cardAspect);
-      card.frontMat.uniforms.uUvScale.value.set(...fit.scale);
-      card.frontMat.uniforms.uUvOffset.value.set(...fit.offset);
+      syncCardTexture(card);
     }
-  });
+  }
+  for (let w = 0; w < 18; w++) worker();
 }
 
 /* =========================================================
@@ -1045,6 +1080,18 @@ const letterModal = $('#letter-modal');
 const morphBtn = $('#btn-morph');
 const morphLabel = $('#morph-label');
 const hintEl = $('#hint');
+const bottomUi = $('#ui-bottom');
+
+function syncControls() {
+  const browsing = focusedIndex !== -1;
+  const reading = !letterModal.classList.contains('hidden');
+  document.body.classList.toggle('photo-focused', browsing);
+  photoHud.classList.toggle('hidden', !browsing);
+  photoHud.toggleAttribute('inert', !browsing);
+  letterModal.toggleAttribute('inert', !reading);
+  bottomUi.toggleAttribute('inert', !opened || browsing || reading);
+  soundBtn.toggleAttribute('inert', !opened || reading);
+}
 
 function markInteracted() {
   if (hasInteracted) return;
@@ -1065,35 +1112,30 @@ function focusPhoto(idx) {
   const safe = ((idx % photoCards.length) + photoCards.length) % photoCards.length;
   focusedIndex = safe;
   lastBrowseIndex = safe;
-  const card = photoCards[safe];
-  ensureFullPhoto(card);
-  // 预加载前后两张高清原图，切换零等待
-  ensureFullPhoto(photoCards[(safe + 1) % photoCards.length]);
-  ensureFullPhoto(photoCards[(safe - 1 + photoCards.length) % photoCards.length]);
-
-  photoCaptionEl.textContent = captionOf(card.photoNum);
+  updateFullWindow();
   photoIndexEl.textContent = `${pad(safe + 1)} / ${pad(photoCards.length)}`;
-  document.body.classList.add('photo-focused');
-  photoHud.classList.remove('hidden');
+  syncControls();
   markInteracted();
 }
 
 function closePhotoFocus() {
   if (focusedIndex === -1) return;
   focusedIndex = -1;
-  document.body.classList.remove('photo-focused');
-  photoHud.classList.add('hidden');
+  updateFullWindow();
+  syncControls();
 }
 
 function openLetter() {
   closePhotoFocus();
   spawnStarBurst();
   letterModal.classList.remove('hidden');
+  syncControls();
   markInteracted();
 }
 
 function closeLetter() {
   letterModal.classList.add('hidden');
+  syncControls();
 }
 
 /* ---------- 指针与触摸交互 ---------- */
@@ -1102,7 +1144,8 @@ let dragLastX = 0, dragLastY = 0;
 let dragTotalDist = 0;
 let swipeStartX = 0;
 let pinchStartDist = 0, pinchStartCamDist = 0;
-let lastTapTime = 0;
+let multiTouch = false;
+let lastTapTime = -Infinity;
 
 wrap.addEventListener('pointerdown', (e) => {
   if (!opened || !letterModal.classList.contains('hidden')) return;
@@ -1110,12 +1153,16 @@ wrap.addEventListener('pointerdown', (e) => {
   activePointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
 
   if (activePointers.size === 1) {
+    multiTouch = false;
     dragLastX = e.clientX;
     dragLastY = e.clientY;
     swipeStartX = e.clientX;
     dragTotalDist = 0;
     camState.azVel = 0;
   } else if (activePointers.size === 2) {
+    multiTouch = true;
+    lastTapTime = -Infinity;
+    camState.azVel = 0;
     const [p1, p2] = [...activePointers.values()];
     pinchStartDist = Math.hypot(p1.x - p2.x, p1.y - p2.y);
     pinchStartCamDist = camState.targetDist;
@@ -1127,6 +1174,8 @@ wrap.addEventListener('pointermove', (e) => {
   activePointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
 
   if (activePointers.size === 1) {
+    // 缩放时先松开一根手指，剩下的一根不再触发拖动或轻点。
+    if (multiTouch) return;
     const dx = e.clientX - dragLastX;
     const dy = e.clientY - dragLastY;
     dragLastX = e.clientX;
@@ -1146,7 +1195,7 @@ wrap.addEventListener('pointermove', (e) => {
   } else if (activePointers.size === 2 && focusedIndex === -1) {
     const [p1, p2] = [...activePointers.values()];
     const cur = Math.hypot(p1.x - p2.x, p1.y - p2.y);
-    if (pinchStartDist > 10) {
+    if (pinchStartDist > 10 && cur > 0) {
       const scale = pinchStartDist / cur;
       camState.targetDist = clamp(pinchStartCamDist * scale, 8.2, 29.0);
       markInteracted();
@@ -1155,10 +1204,7 @@ wrap.addEventListener('pointermove', (e) => {
 });
 
 function handlePointerUp(e) {
-  if (!activePointers.has(e.pointerId)) return;
-  const wasSingle = activePointers.size === 1;
-  activePointers.delete(e.pointerId);
-  if (!wasSingle || !opened) return;
+  if (!activePointers.delete(e.pointerId) || multiTouch || !opened) return;
 
   // 聚焦照片态：支持左右滑动切图，轻点空白关闭
   if (focusedIndex !== -1) {
@@ -1171,8 +1217,10 @@ function handlePointerUp(e) {
       // 点击照片以外区域返回圣诞树
       ndc.set((e.clientX / innerWidth) * 2 - 1, -(e.clientY / innerHeight) * 2 + 1);
       raycaster.setFromCamera(ndc, camera);
-      const hitFocused = raycaster.intersectObject(photoCards[focusedIndex].frontMesh, false);
-      if (hitFocused.length === 0) closePhotoFocus();
+      const card = photoCards[focusedIndex];
+      if (!card.group.visible || !raycaster.intersectObject(card.frontMesh, false).length) {
+        closePhotoFocus();
+      }
     }
     return;
   }
@@ -1188,9 +1236,10 @@ function handlePointerUp(e) {
       return;
     }
 
-    const cardHits = raycaster.intersectObjects(cardHitMeshes, false);
-    if (cardHits.length > 0) {
-      const hitIdx = cardHits[0].object.userData.cardIndex;
+    const cardHit = raycaster.intersectObjects(cardHitMeshes, false)
+      .find(hit => hit.object.parent.visible);
+    if (cardHit) {
+      const hitIdx = cardHit.object.userData.cardIndex;
       spawnSparks(e.clientX, e.clientY, 10);
       focusPhoto(hitIdx);
       return;
@@ -1200,7 +1249,7 @@ function handlePointerUp(e) {
     const now = performance.now();
     if (now - lastTapTime < 320) {
       setGalaxyMode(!isGalaxyMode);
-      lastTapTime = 0;
+      lastTapTime = -Infinity;
     } else {
       lastTapTime = now;
       spawnSparks(e.clientX, e.clientY, 6);
@@ -1208,8 +1257,15 @@ function handlePointerUp(e) {
   }
 }
 
+function cancelPointer(e) {
+  if (!activePointers.delete(e.pointerId)) return;
+  camState.azVel = 0;
+  lastTapTime = -Infinity;
+}
+
 wrap.addEventListener('pointerup', handlePointerUp);
-wrap.addEventListener('pointercancel', handlePointerUp);
+wrap.addEventListener('pointercancel', cancelPointer);
+wrap.addEventListener('lostpointercapture', cancelPointer);
 
 wrap.addEventListener('wheel', (e) => {
   if (!opened || focusedIndex !== -1) return;
@@ -1246,8 +1302,10 @@ addEventListener('keydown', (e) => {
  * ========================================================= */
 const bgm = $('#bgm');
 const soundBtn = $('#sound-btn');
-let audioMuted = false;
-let usingFileBgm = false;
+bgm.src = CONFIG.music;
+bgm.volume = 0.82;
+let audioMuted = true;
+let useMusicBox = false;
 let audioCtx = null;
 let musicBoxTimer = null;
 let noteIndex = 0;
@@ -1302,52 +1360,44 @@ function playCelestaNote(freq) {
 }
 
 function scheduleNextNote() {
-  if (audioMuted || usingFileBgm) return;
+  if (audioMuted || !useMusicBox) return;
   const [freq, dur] = SILENT_NIGHT[noteIndex % SILENT_NIGHT.length];
   noteIndex++;
   playCelestaNote(freq);
   musicBoxTimer = setTimeout(scheduleNextNote, dur * 1000);
 }
 
-function startAudio() {
-  bgm.src = CONFIG.music;
-  bgm.volume = 0.55;
-  const playPromise = bgm.play();
-  if (playPromise && typeof playPromise.then === 'function') {
-    playPromise
-      .then(() => {
-        usingFileBgm = true;
-      })
-      .catch(() => {
-        // 没有放置 bgm.mp3 时无缝启用内置八音盒
-        startMusicBox();
-      });
-  } else {
-    startMusicBox();
-  }
-}
-
 function startMusicBox() {
-  if (usingFileBgm) return;
   const Ctx = window.AudioContext || window.webkitAudioContext;
-  if (!Ctx) return;
+  if (!Ctx) return setAudioMuted(true);
   if (!audioCtx) audioCtx = new Ctx();
-  if (audioCtx.state === 'suspended') audioCtx.resume();
+  if (audioCtx.state === 'suspended') audioCtx.resume().catch(() => setAudioMuted(true));
   clearTimeout(musicBoxTimer);
   scheduleNextNote();
 }
 
-soundBtn.addEventListener('click', () => {
-  audioMuted = !audioMuted;
+function setAudioMuted(muted) {
+  audioMuted = muted;
   soundBtn.classList.toggle('muted', audioMuted);
-  if (usingFileBgm) {
-    if (audioMuted) bgm.pause();
-    else bgm.play().catch(() => {});
-  } else {
-    if (audioMuted) clearTimeout(musicBoxTimer);
-    else startMusicBox();
+  soundBtn.setAttribute('aria-label', muted ? '播放音乐' : '暂停音乐');
+  if (muted) {
+    bgm.pause();
+    clearTimeout(musicBoxTimer);
+    if (audioCtx?.state === 'running') audioCtx.suspend();
+    return;
   }
-});
+  if (useMusicBox) return startMusicBox();
+
+  // 直接在点击事件中播放，暂停后继续原进度，避免重新下载。
+  bgm.play().catch(error => {
+    if (audioMuted || error.name === 'AbortError') return;
+    if (error.name === 'NotAllowedError') return setAudioMuted(true);
+    useMusicBox = true;
+    startMusicBox();
+  });
+}
+
+soundBtn.addEventListener('click', () => setAudioMuted(!audioMuted));
 
 /* =========================================================
  * 9. 开场仪式感：从银河星海汇聚成黑金圣诞树
@@ -1359,7 +1409,9 @@ function openGift(instant = false) {
   opened = true;
   openedAt = performance.now();
   introEl.classList.add('leaving');
+  introEl.setAttribute('inert', '');
   document.body.classList.add('opened');
+  syncControls();
   morphTarget = 1.0;
 
   if (instant) {
@@ -1367,9 +1419,8 @@ function openGift(instant = false) {
     morphCurrent = 1.0;
     cardsReveal = 1.0;
     openedAt = -1e9;
-  } else {
-    startAudio();
   }
+  setAudioMuted(instant);
 }
 
 $('#intro-open').addEventListener('click', () => openGift(false));
@@ -1380,7 +1431,8 @@ introEl.addEventListener('click', (e) => {
 /* =========================================================
  * 10. 主动画循环
  * ========================================================= */
-const clock = new THREE.Clock();
+const clock = new THREE.Timer();
+clock.connect(document);
 const camForward = new THREE.Vector3();
 const camUp = new THREE.Vector3();
 const focusWorldPos = new THREE.Vector3();
@@ -1391,12 +1443,12 @@ const cardWorldPos = new THREE.Vector3();
 const toCamVec = new THREE.Vector3();
 const restPos = new THREE.Vector3();
 const restQuat = new THREE.Quaternion();
-const targetScaleVec = new THREE.Vector3();
 
 function animate() {
   requestAnimationFrame(animate);
+  clock.update();
   const dt = Math.min(0.05, clock.getDelta());
-  const elapsed = clock.elapsedTime;
+  const elapsed = clock.getElapsed();
 
   // 平滑过渡：银河 <-> 圣诞树（基于真实时钟推进，低帧率设备也能按时完整绽放）
   const morphSpeed = opened ? 1.25 : 0.6;
@@ -1458,10 +1510,12 @@ function animate() {
 
       const maxW = visW * (camera.aspect < 0.8 ? 0.80 : 0.56);
       const maxH = visH * (camera.aspect < 0.8 ? 0.54 : 0.62);
-      const fitScale = Math.min(maxW / c.w, maxH / c.h);
-      const s = 1.0 + (fitScale - 1.0) * c.focusAmount;
-      targetScaleVec.set(s, s, s);
-      c.group.scale.copy(targetScaleVec);
+      // 树上居中裁切，飞近时平滑展开到照片的真实宽高比。
+      const fitH = Math.min(maxH, maxW / c.imageAspect);
+      const height = THREE.MathUtils.lerp(c.h, fitH, c.focusAmount);
+      const width = THREE.MathUtils.lerp(c.w, fitH * c.imageAspect, c.focusAmount);
+      c.group.scale.set(width / c.w, height / c.h, height / c.h);
+      setCardAspect(c, width / height);
 
       // 聚焦超过一半时置顶渲染，绝不被前景粒子遮挡
       const onTop = c.focusAmount > 0.45;
@@ -1471,6 +1525,7 @@ function animate() {
       c.group.position.copy(restPos);
       c.group.quaternion.copy(restQuat);
       c.group.scale.setScalar(1.0);
+      if (c.frontMat.uniforms.uAspect.value !== c.cardAspect) setCardAspect(c, c.cardAspect);
       c.frontMesh.renderOrder = 0;
       c.frontMat.depthTest = true;
     }
@@ -1483,14 +1538,13 @@ function animate() {
     toCamVec.subVectors(camera.position, cardWorldPos);
     const depthFactor = clamp(1.15 - toCamVec.length() / (camState.dist * 1.38), 0.38, 1.0);
 
-    const loaded = c.frontMat.uniforms.uHasMap.value;
     const opacity = appear * dimOther;
     c.frontMat.uniforms.uOpacity.value = isFocused ? 1.0 : opacity;
-    c.backMat.uniforms.uOpacity.value = isFocused ? 0.0 : opacity * 0.52 * loaded;
+    c.backMat.uniforms.uOpacity.value = isFocused ? 0.0 : opacity * 0.52;
     c.frontMat.uniforms.uBright.value = isFocused ? 0.84 : (0.58 + 0.24 * depthFactor);
     c.frontMat.uniforms.uFocus.value = c.focusAmount;
     c.frontMat.uniforms.uTime.value = elapsed;
-    c.group.visible = (isFocused || opacity > 0.01);
+    c.group.visible = !!c.frontMat.uniforms.uMap.value && (isFocused || opacity > 0.01);
   }
 
   // 更新交互金色拖尾星尘
@@ -1512,7 +1566,7 @@ function animate() {
     sparkGeo.attributes.aLife.needsUpdate = true;
   }
 
-  composer.render();
+  composer.render(dt);
 }
 
 /* ---------- 窗口尺寸自适应 ---------- */
@@ -1521,15 +1575,19 @@ addEventListener('resize', () => {
   camera.aspect = w / h;
   camera.updateProjectionMatrix();
   const dpr = Math.min(devicePixelRatio || 1, maxDpr);
-  renderer.setPixelRatio(dpr);
+  if (renderer.getPixelRatio() !== dpr) {
+    renderer.setPixelRatio(dpr);
+    composer.setPixelRatio(dpr);
+  }
   renderer.setSize(w, h);
   composer.setSize(w, h);
-  bloomPass.setSize(w, h);
   treeParticles.mat.uniforms.uPixelRatio.value = dpr;
   ambientDust.mat.uniforms.uPixelRatio.value = dpr;
   sparkMat.uniforms.uPixelRatio.value = dpr;
-  if (focusedIndex === -1) camState.targetDist = idealDistance();
+  camState.targetDist = idealDistance();
 });
+
+loadThumbnailsProgressively();
 
 /* ---------- 调试预览快捷参数（不影响正常使用） ---------- */
 const params = new URLSearchParams(location.search);
@@ -1540,7 +1598,8 @@ if (params.has('open')) {
     morphCurrent = 0.0;
   }
   if (params.has('photo')) {
-    focusPhoto(Number(params.get('photo')) || 0);
+    const idx = Number(params.get('photo'));
+    focusPhoto(Number.isSafeInteger(idx) ? idx : 0);
     photoCards[focusedIndex].focusAmount = 1.0;
   }
   if (params.has('letter')) {

@@ -9,7 +9,7 @@
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
   <title>Merry Christmas</title>
   <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%23050507'/%3E%3Cpath d='M32 8L36 28L56 32L36 36L32 56L28 36L8 32L28 28Z' fill='%23efd08a'/%3E%3C/svg%3E" />
-  <link rel="stylesheet" href="style.css" />
+  <link rel="stylesheet" href="style.css?v=20261219" />
 </head>
 <body>
   <!-- 全屏 3D WebGL 舞台 -->
@@ -24,7 +24,7 @@
   </header>
 
   <!-- 右上角音频开关 -->
-  <button id="sound-btn" class="icon-btn" type="button" aria-label="切换音乐" title="切换音乐">
+  <button id="sound-btn" class="icon-btn" type="button" aria-label="切换音乐" title="切换音乐" inert>
     <svg class="ic-on" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round">
       <path d="M11 5L6 9H2v6h4l5 4V5z" />
       <path d="M15.54 8.46a5 5 0 0 1 0 7.07" />
@@ -36,10 +36,10 @@
       <line x1="16" y1="9" x2="22" y2="15" />
     </svg>
   </button>
-  <audio id="bgm" loop preload="none"></audio>
+  <audio id="bgm" loop preload="auto" playsinline></audio>
 
   <!-- 底部操作提示 + 极简磨砂功能栏 -->
-  <div id="ui-bottom">
+  <div id="ui-bottom" inert>
     <p id="hint">拖动旋转 · 双指缩放 · 轻点照片或树顶星星</p>
     <nav id="dock" aria-label="交互控制">
       <button id="btn-morph" class="dock-btn" type="button">
@@ -69,7 +69,7 @@
   </div>
 
   <!-- 照片飞到眼前后的极简控制条（不遮挡 3D 照片） -->
-  <div id="photo-hud" class="hidden" role="dialog" aria-label="回忆照片">
+  <div id="photo-hud" class="hidden" role="dialog" aria-label="回忆照片" inert>
     <button id="photo-close" class="icon-btn photo-close-btn" type="button" aria-label="返回圣诞树">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round">
         <line x1="6" y1="6" x2="18" y2="18" />
@@ -122,10 +122,14 @@
         <span class="open-btn-en">OPEN</span>
       </button>
     </div>
+    <p class="music-credit">
+      <a href="https://www.silvermansound.com/free-music/merry-christmas" target="_blank" rel="noopener noreferrer" title="音乐已转码、调低音量并加入淡入效果">♫ Merry Christmas · © 2016 Shane Ivers</a>
+      · <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener noreferrer">CC BY 4.0</a>
+    </p>
   </section>
 
   <!-- 树顶星星里的信：黑金磨砂玻璃信笺 -->
-  <div id="letter-modal" class="modal hidden" role="dialog" aria-modal="true" aria-label="圣诞来信">
+  <div id="letter-modal" class="modal hidden" role="dialog" aria-modal="true" aria-label="圣诞来信" inert>
     <div class="modal-backdrop"></div>
     <article class="letter-card">
       <span class="corner tl" aria-hidden="true"></span>
@@ -155,6 +159,6 @@
     <p>当前浏览器暂不支持 3D 渲染，请点击右上角选择在 Safari 或系统浏览器中打开。</p>
   </div>
 
-  <script type="module" src="script.js"></script>
+  <script type="module" src="script.js?v=20261219"></script>
 </body>
 </html>
