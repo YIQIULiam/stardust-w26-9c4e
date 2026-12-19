@@ -677,8 +677,10 @@ const cardFrontFragmentShader = /* glsl */ `
     float rimShadow = smoothstep(-borderW - 0.025, -borderW, d);
     photoCol *= mix(1.0, 0.86, rimShadow * 0.5);
 
+    // 照片未加载完成前不显示空灰框，加载后自然浮现
     vec3 finalCol = mix(goldEdge, photoCol, innerMask);
-    gl_FragColor = vec4(finalCol, outerMask * uOpacity);
+    float loadedMask = mix(0.0, 1.0, uHasMap);
+    gl_FragColor = vec4(finalCol, outerMask * uOpacity * loadedMask);
   }
 `;
 
@@ -833,50 +835,43 @@ photoOrder.forEach((photoNum, i) => {
   photoCards.push(cardData);
 });
 
-// 分批渐进加载 70 张缩略图，首屏零卡顿
+// 并发队列加载 70 张缩略图（适配 HTTP/2 多路复用，手机网络也能快速铺满整棵树）
 function loadThumbnailsProgressively() {
   let cursor = 0;
-  const batchSize = 6;
-  function nextBatch() {
+  const concurrency = 18;
+  function worker() {
     if (cursor >= photoCards.length) return;
-    const end = Math.min(cursor + batchSize, photoCards.length);
-    let pending = end - cursor;
-    for (let i = cursor; i < end; i++) {
-      const card = photoCards[i];
-      const url = thumbUrl(card.photoNum);
-      textureLoader.load(
-        url,
-        (tex) => {
+    const card = photoCards[cursor++];
+    textureLoader.load(
+      thumbUrl(card.photoNum),
+      (tex) => {
+        tex.colorSpace = THREE.SRGBColorSpace;
+        tex.anisotropy = maxAniso;
+        const img = tex.image;
+        if (img && img.width && img.height) {
+          const fit = computeCoverUv(img.width / img.height, card.cardAspect);
+          card.frontMat.uniforms.uUvScale.value.set(...fit.scale);
+          card.frontMat.uniforms.uUvOffset.value.set(...fit.offset);
+        }
+        if (!card.isFullLoaded) {
+          card.frontMat.uniforms.uMap.value = tex;
+          card.frontMat.uniforms.uHasMap.value = 1;
+        }
+        worker();
+      },
+      undefined,
+      () => {
+        textureLoader.load(fullUrl(card.photoNum), (tex) => {
           tex.colorSpace = THREE.SRGBColorSpace;
           tex.anisotropy = maxAniso;
-          const img = tex.image;
-          if (img && img.width && img.height) {
-            const fit = computeCoverUv(img.width / img.height, card.cardAspect);
-            card.frontMat.uniforms.uUvScale.value.set(...fit.scale);
-            card.frontMat.uniforms.uUvOffset.value.set(...fit.offset);
-          }
-          if (!card.isFullLoaded) {
-            card.frontMat.uniforms.uMap.value = tex;
-            card.frontMat.uniforms.uHasMap.value = 1;
-          }
-          if (--pending === 0) setTimeout(nextBatch, 16);
-        },
-        undefined,
-        () => {
-          // 缩略图缺失时回退原图
-          textureLoader.load(fullUrl(card.photoNum), (tex) => {
-            tex.colorSpace = THREE.SRGBColorSpace;
-            tex.anisotropy = maxAniso;
-            card.frontMat.uniforms.uMap.value = tex;
-            card.frontMat.uniforms.uHasMap.value = 1;
-          });
-          if (--pending === 0) setTimeout(nextBatch, 16);
-        }
-      );
-    }
-    cursor = end;
+          card.frontMat.uniforms.uMap.value = tex;
+          card.frontMat.uniforms.uHasMap.value = 1;
+        });
+        worker();
+      }
+    );
   }
-  nextBatch();
+  for (let w = 0; w < concurrency; w++) worker();
 }
 loadThumbnailsProgressively();
 
@@ -1488,9 +1483,10 @@ function animate() {
     toCamVec.subVectors(camera.position, cardWorldPos);
     const depthFactor = clamp(1.15 - toCamVec.length() / (camState.dist * 1.38), 0.38, 1.0);
 
+    const loaded = c.frontMat.uniforms.uHasMap.value;
     const opacity = appear * dimOther;
     c.frontMat.uniforms.uOpacity.value = isFocused ? 1.0 : opacity;
-    c.backMat.uniforms.uOpacity.value = isFocused ? 0.0 : opacity * 0.52;
+    c.backMat.uniforms.uOpacity.value = isFocused ? 0.0 : opacity * 0.52 * loaded;
     c.frontMat.uniforms.uBright.value = isFocused ? 0.84 : (0.58 + 0.24 * depthFactor);
     c.frontMat.uniforms.uFocus.value = c.focusAmount;
     c.frontMat.uniforms.uTime.value = elapsed;
